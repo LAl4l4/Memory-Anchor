@@ -13,6 +13,7 @@ import {
   writeJsonFile,
 } from './initPublic.js';
 import { isPromptHookEnabled, removeNestedPromptHook } from './promptHookConfig.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // QoderCN-Specific Types
@@ -172,11 +173,27 @@ function ensureQodercnHookEntry(
 
 export async function qodercnSetup(cwd: string): Promise<QodercnSetupResult> {
   const paths = getQodercnPaths(cwd);
+  const settingsExisted = await fileExists(paths.settingsPath);
 
   const settingsUpdated = await ensureQodercnSettings(
     paths,
     await isPromptHookEnabled(cwd, 'qodercn'),
   );
+
+  await recordUndo(cwd, {
+    kind: 'json-hooks',
+    path: '.qoder/settings.json',
+    scope: 'workspace',
+    created: !settingsExisted,
+    keyPath: ['hooks'],
+    style: 'nested',
+    commands: [
+      HOOK_COMMANDS.QODERCN_PRE,
+      HOOK_COMMANDS.QODERCN_PROMPT,
+      HOOK_COMMANDS.QODERCN_STOP,
+      HOOK_COMMANDS.QODERCN_POST,
+    ],
+  });
 
   return { settingsUpdated };
 }

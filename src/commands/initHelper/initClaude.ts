@@ -14,6 +14,7 @@ import {
   fileContainsLine,
 } from './initPublic.js';
 import { isPromptHookEnabled, removeNestedPromptHook } from './promptHookConfig.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // Claude-Specific Types
@@ -223,12 +224,41 @@ async function ensureClaudeMd(paths: ClaudePaths): Promise<boolean> {
 
 export async function claudeSetup(cwd: string): Promise<ClaudeSetupResult> {
   const paths = getClaudePaths(cwd);
+  const settingsExisted = await fileExists(paths.claudeSettingsPath);
+  const claudeMdExisted = await fileExists(paths.claudeMdPath);
 
   const settingsUpdated = await ensureClaudeSettings(
     paths,
     await isPromptHookEnabled(cwd, 'claude'),
   );
   const claudeMdUpdated = await ensureClaudeMd(paths);
+
+  await recordUndo(cwd,
+    {
+      kind: 'json-hooks',
+      path: '.claude/settings.json',
+      scope: 'workspace',
+      created: !settingsExisted,
+      keyPath: ['hooks'],
+      style: 'nested',
+      commands: [
+        HOOK_COMMANDS.CLAUDE_PRE,
+        HOOK_COMMANDS.CLAUDE_PROMPT,
+        HOOK_COMMANDS.CLAUDE_STOP,
+        HOOK_COMMANDS.CLAUDE_POST,
+      ],
+    },
+    {
+      kind: 'markdown-lines',
+      path: 'CLAUDE.md',
+      scope: 'workspace',
+      created: !claudeMdExisted,
+      // A CLAUDE.md init created also carries its own heading, which uninit removes.
+      lines: claudeMdExisted
+        ? [CLAUDE_AGENTS_IMPORT_LINE, AGENTS_ANCHOR_LINE]
+        : ['# Memory Anchor', CLAUDE_AGENTS_IMPORT_LINE, AGENTS_ANCHOR_LINE],
+    },
+  );
 
   return { settingsUpdated, claudeMdUpdated };
 }

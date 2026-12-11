@@ -4,9 +4,11 @@ import path from 'node:path';
 import type { CommandContext } from '../../types.js';
 import { HOOK_COMMANDS } from '../../constant.js';
 import { initPublic } from './initPublic.js';
+import { fileExists } from './initPublic.js';
 import { registerMcp } from './initMcp.js';
 import { isPromptHookEnabled } from './promptHookConfig.js';
 import { asObject, readConfig, saveConfig, type JsonObject } from './jsonConfig.js';
+import { recordUndo } from './undoList.js';
 
 export interface ZcodeSetupResult {
   configUpdated: boolean;
@@ -30,7 +32,7 @@ export async function hasZcodeHooks(): Promise<boolean> {
   } catch { return false; }
 }
 
-async function ensureZcodeConfig(cwd: string): Promise<boolean> {
+async function ensureZcodeConfig(cwd: string): Promise<{ updated: boolean; addedEnabled: boolean }> {
   const file = zcodeConfigPath();
   const config = await readConfig(file);
   const hooks = asObject(config.hooks ?? {}, 'hooks');
@@ -38,18 +40,46 @@ async function ensureZcodeConfig(cwd: string): Promise<boolean> {
   config.hooks = hooks;
   hooks.events = events;
   // Project hooks are ignored by ZCode; preserve explicit user-level disabling.
-  if (hooks.enabled === undefined) hooks.enabled = true;
+  const addedEnabled = hooks.enabled === undefined;
+  if (addedEnabled) hooks.enabled = true;
   addZcodeHook(events, 'SessionStart', { type: 'process', command: HOOK_COMMANDS.ZCODE_PRE, args: [], timeoutMs: 10000 });
   addZcodeHook(events, 'Stop', { type: 'process', command: HOOK_COMMANDS.ZCODE_STOP, args: [], timeoutMs: 120000 });
   if (await isPromptHookEnabled(cwd, 'zcode')) {
     addZcodeHook(events, 'UserPromptSubmit', { type: 'process', command: HOOK_COMMANDS.ZCODE_PROMPT, args: [], timeoutMs: 10000 });
   }
   // Keep global dispatch for other projects; the wrapper checks workspace opt-in.
-  return saveConfig(file, config);
+  return { updated: await saveConfig(file, config), addedEnabled };
 }
 
 export async function zcodeSetup(cwd: string): Promise<ZcodeSetupResult> {
-  return { configUpdated: await ensureZcodeConfig(cwd) };
+  const file = zcodeConfigPath();
+  const existed = await fileExists(file);
+  const { updated, addedEnabled } = await ensureZcodeConfig(cwd);
+
+  await recordUndo(cwd,
+    {
+      kind: 'json-hooks',
+      path: file,
+      scope: 'global',
+      created: !existed,
+      keyPath: ['hooks', 'events'],
+      style: 'nested',
+      commands: [HOOK_COMMANDS.ZCODE_PRE, HOOK_COMMANDS.ZCODE_PROMPT, HOOK_COMMANDS.ZCODE_STOP],
+    },
+    ...(addedEnabled
+      ? [{
+        kind: 'json-config' as const,
+        path: file,
+        scope: 'global' as const,
+        created: !existed,
+        deleteKeys: [],
+        deleteKeyPaths: [['hooks', 'enabled']],
+        arrayRemovals: {},
+      }]
+      : []),
+  );
+
+  return { configUpdated: updated };
 }
 
 export function reportZcodeSetup(context: CommandContext): void {

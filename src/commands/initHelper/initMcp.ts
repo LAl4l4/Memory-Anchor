@@ -8,10 +8,12 @@ import { parseDocument, YAMLMap } from 'yaml';
 import type { PromptHookAgent } from '../../constant.js';
 import { logger } from '../../utils/logger.js';
 import { asObject, readConfig, readOptional as readOptionalText, saveConfig } from './jsonConfig.js';
-import { addDeepseekEntry } from './deepseekPatch.js';
+import { addDeepseekEntry, DEEPSEEK_PATCH } from './deepseekPatch.js';
+import { fileExists } from './initPublic.js';
+import { recordUndo, type UndoEntry } from './undoList.js';
 import { MCP_TOOL_NAMES } from '../../mcp/instructions.js';
 
-const SERVER_NAME = 'memory-anchor';
+export const SERVER_NAME = 'memory-anchor';
 type Config = Record<string, unknown>;
 
 function object(value: unknown, label: string): Config {
@@ -49,6 +51,11 @@ export function isManagedLaunch(argv: unknown[]): boolean {
 
 const argvOf = (entry: Config): unknown[] => Array.isArray(entry.command)
   ? entry.command : [entry.command, ...(Array.isArray(entry.args) ? entry.args : [])];
+
+/** True when a server entry still carries the launch init wrote, so removing it is safe. */
+export function isManagedServerEntry(entry: Config): boolean {
+  return isManagedLaunch(argvOf(entry));
+}
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const canonical = (part: unknown): unknown => {
   if (typeof part !== 'string' || !path.isAbsolute(part)) return part;
@@ -196,38 +203,53 @@ async function registerHermes(file: string): Promise<boolean> {
 export async function registerMcp(cwd: string, agent: PromptHookAgent): Promise<boolean> {
   let updated: boolean;
   let file: string;
+  const undo: UndoEntry[] = [];
+
   if (agent === 'deepseek') {
     const launch = getMcpLaunch(cwd);
     const config = { serverName: SERVER_NAME, transport: 'stdio', ...launch, cwd: path.resolve(cwd) };
-    return addDeepseekEntry(cwd, { id: 'memory-anchor-mcp', name: '@deepseek-ai/dsh-mcp-client', config }, existing => {
+    const changed = await addDeepseekEntry(cwd, { id: 'memory-anchor-mcp', name: '@deepseek-ai/dsh-mcp-client', config }, existing => {
       const current = existing.config !== null && typeof existing.config === 'object' && !Array.isArray(existing.config)
         ? existing.config as Config : {};
       if (!isManagedLaunch(argvOf(current))) return null;
       if (sameLaunch(argvOf(current), launch) && canonical(current.cwd) === canonical(config.cwd)) return existing;
       return { ...existing, config: { ...current, ...config } };
     });
+    await recordUndo(cwd, { kind: 'deepseek-patch', path: DEEPSEEK_PATCH, scope: 'workspace', ids: ['memory-anchor-mcp'] });
+    return changed;
   } else if (agent === 'qwencode') {
     file = path.join(cwd, '.qwen/settings.json');
+    const existed = await fileExists(file);
     const config = await readConfig(file);
     const servers = asObject(config.mcpServers ?? {}, 'mcpServers');
     const launch = getMcpLaunch(cwd);
-    if (!upsertServer(servers, file, launch, launch)) return false;
-    config.mcpServers = servers;
-    updated = await saveConfig(file, config);
+    if (upsertServer(servers, file, launch, launch)) {
+      config.mcpServers = servers;
+      updated = await saveConfig(file, config);
+    } else {
+      updated = false;
+    }
+    undo.push({ kind: 'json-mcp', path: '.qwen/settings.json', scope: 'workspace', created: !existed, keyPath: ['mcpServers'], server: SERVER_NAME });
   } else if (agent === 'zcode') {
     file = path.join(cwd, '.zcode/config.json');
+    const existed = await fileExists(file);
     const config = await readConfig(file);
     const mcp = asObject(config.mcp ?? {}, 'mcp');
     const servers = asObject(mcp.servers ?? {}, 'mcp.servers');
     const launch = getMcpLaunch(cwd);
-    if (!upsertServer(servers, file, launch, launch)) return false;
-    mcp.servers = servers;
-    config.mcp = mcp;
-    updated = await saveConfig(file, config);
+    if (upsertServer(servers, file, launch, launch)) {
+      mcp.servers = servers;
+      config.mcp = mcp;
+      updated = await saveConfig(file, config);
+    } else {
+      updated = false;
+    }
+    undo.push({ kind: 'json-mcp', path: '.zcode/config.json', scope: 'workspace', created: !existed, keyPath: ['mcp', 'servers'], server: SERVER_NAME });
   } else if (agent === 'antigravity') {
     const pluginDir = path.join(cwd, '.agents', 'plugins', SERVER_NAME);
     const pluginFile = path.join(pluginDir, 'plugin.json');
     file = path.join(pluginDir, 'mcp_config.json');
+    const existed = await fileExists(file);
     const existingPluginText = await readOptionalText(pluginFile);
     if (existingPluginText.trim()) {
       await readConfig(pluginFile);
@@ -241,19 +263,42 @@ export async function registerMcp(cwd: string, agent: PromptHookAgent): Promise<
           description: 'Memory Anchor MCP tools for repository architecture charts, file symbols, and project memory.',
         });
     const launch = getMcpLaunch(cwd);
-    if (!upsertServer(servers, file, launch, launch)) return pluginUpdated;
-    config.mcpServers = servers;
-    updated = (await saveConfig(file, config)) || pluginUpdated;
+    if (upsertServer(servers, file, launch, launch)) {
+      config.mcpServers = servers;
+      updated = (await saveConfig(file, config)) || pluginUpdated;
+    } else {
+      updated = pluginUpdated;
+    }
+    undo.push({ kind: 'json-mcp', path: '.agents/plugins/memory-anchor/mcp_config.json', scope: 'workspace', created: !existed, keyPath: ['mcpServers'], server: SERVER_NAME });
+    if (!existingPluginText.trim()) {
+      undo.push({ kind: 'owned-file', path: '.agents/plugins/memory-anchor/plugin.json', scope: 'workspace' });
+    }
   } else if (agent === 'codex') {
     file = path.join(cwd, '.codex', 'config.toml');
+    const existed = await fileExists(file);
     updated = await registerCodex(file, cwd);
+    undo.push({ kind: 'toml-mcp', path: '.codex/config.toml', scope: 'workspace', created: !existed, server: SERVER_NAME });
   } else if (agent === 'hermes') {
     file = path.join(getHermesHome(), 'config.yaml');
+    const existed = await fileExists(file);
     updated = await registerHermes(file);
+    undo.push({ kind: 'yaml-mcp', path: file, scope: 'global', created: !existed, server: SERVER_NAME });
   } else {
-    file = path.join(cwd, agent === 'opencode' ? 'opencode.json' : '.mcp.json');
+    const relative = agent === 'opencode' ? 'opencode.json' : '.mcp.json';
+    file = path.join(cwd, relative);
+    const existed = await fileExists(file);
     updated = await registerJson(file, cwd, agent === 'opencode');
+    undo.push({
+      kind: 'json-mcp',
+      path: relative,
+      scope: 'workspace',
+      created: !existed,
+      keyPath: [agent === 'opencode' ? 'mcp' : 'mcpServers'],
+      server: SERVER_NAME,
+    });
   }
+
+  await recordUndo(cwd, ...undo);
   if (updated) logger.info(`Registered or refreshed ${SERVER_NAME} MCP for ${agent} in ${file}. Reload the client to discover its tools.`);
   return updated;
 }

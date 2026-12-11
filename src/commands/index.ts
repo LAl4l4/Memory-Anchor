@@ -7,11 +7,13 @@ import { statusCommand } from './status.js';
 import { versionCommand } from './version.js';
 import { maintainCommand } from './maintain.js';
 import { mcpCommand } from './mcp.js';
+import { uninitCommand } from './uninit.js';
 
 export function registerBuiltInCommands(cli: CAC, context: CommandContext): void {
   debugCommand(cli, context);
   versionCommand(cli, context);
   initCommand(cli, context);
+  uninitCommand(cli, context);
   promptHookCommand(cli, context);
   statusCommand(cli, context);
   maintainCommand(cli, context);

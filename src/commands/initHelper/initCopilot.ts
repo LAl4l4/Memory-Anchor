@@ -15,6 +15,7 @@ import {
   fileContainsLine,
 } from './initPublic.js';
 import { isPromptHookEnabled, removeFlatPromptHook } from './promptHookConfig.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // Copilot-Specific Types
@@ -221,12 +222,24 @@ async function ensureCopilotInstructions(paths: CopilotPaths): Promise<boolean> 
 export async function copilotSetup(cwd: string): Promise<CopilotSetupResult> {
   const paths = getCopilotPaths(cwd);
   await mkdir(paths.hooksDir, { recursive: true });
+  const instructionsExisted = await fileExists(paths.copilotInstructionsPath);
 
   const hooksUpdated = await ensureHookConfig(
     paths,
     await isPromptHookEnabled(cwd, 'copilot'),
   );
   const instructionsUpdated = await ensureCopilotInstructions(paths);
+
+  await recordUndo(cwd,
+    { kind: 'owned-file', path: '.github/hooks/memory-anchor.json', scope: 'workspace' },
+    {
+      kind: 'markdown-lines',
+      path: '.github/copilot-instructions.md',
+      scope: 'workspace',
+      created: !instructionsExisted,
+      lines: instructionsExisted ? [AGENTS_ANCHOR_LINE] : ['# Copilot Instructions', AGENTS_ANCHOR_LINE],
+    },
+  );
 
   return { hooksUpdated, instructionsUpdated };
 }

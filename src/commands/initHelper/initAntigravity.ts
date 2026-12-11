@@ -4,9 +4,11 @@ import type { CommandContext } from '../../types.js';
 import { HOOK_COMMANDS } from '../../constant.js';
 import type { AntigravityEventName } from './hookProtocol.js';
 import { initPublic } from './initPublic.js';
+import { fileExists } from './initPublic.js';
 import { registerMcp } from './initMcp.js';
 import { isPromptHookEnabled } from './promptHookConfig.js';
 import { asObject, readConfig, saveConfig, type JsonObject } from './jsonConfig.js';
+import { recordUndo } from './undoList.js';
 
 const HOOK_GROUP_NAME = 'memory-anchor';
 
@@ -45,7 +47,24 @@ async function ensureAntigravityHooks(cwd: string): Promise<boolean> {
 }
 
 export async function antigravitySetup(cwd: string): Promise<AntigravitySetupResult> {
+  const file = path.join(cwd, '.agents', 'hooks.json');
+  const existed = await fileExists(file);
   const hooksUpdated = await ensureAntigravityHooks(cwd);
+
+  await recordUndo(cwd, {
+    kind: 'json-hooks',
+    path: '.agents/hooks.json',
+    scope: 'workspace',
+    created: !existed,
+    keyPath: [HOOK_GROUP_NAME],
+    style: 'flat',
+    commands: [
+      HOOK_COMMANDS.ANTIGRAVITY_PRE,
+      HOOK_COMMANDS.ANTIGRAVITY_PROMPT,
+      HOOK_COMMANDS.ANTIGRAVITY_STOP,
+    ],
+  });
+
   return { hooksUpdated };
 }
 

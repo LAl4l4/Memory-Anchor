@@ -370,6 +370,7 @@ When an integration needs investigation, run `anchor debug`. This enables a work
 | `anchor init-zcode` | Initialize ZCode user hooks and project MCP. |
 | `anchor init-antigravity` | Initialize Antigravity workspace hooks and plugin MCP. |
 | `anchor prompt-hook [agents...]` | Enable or disable optional UserPrompt reminders (`--off` disables). |
+| `anchor uninit` | Remove everything `anchor init` added to this workspace (`--purge`, `--global`, `--dry-run`, `--yes`). |
 | `anchor debug` | Enable persistent diagnostics in `.memoryanchor/debug.log` (`--off` disables without deleting the log). |
 | `anchor maintain` | Read-only review of memory budget and legacy `[STALE]` notices. |
 | `anchor maintain --normalize` | Explicitly normalize `guardrails.md` formatting while preserving rules for semantic review. |
@@ -378,6 +379,8 @@ When an integration needs investigation, run `anchor debug`. This enables a work
 | `anchor help` | Show CLI help. |
 
 Initialization is safe to rerun. Memory Anchor repairs missing managed entries and refreshes generated chart output without duplicating matching hooks.
+
+Every init write is recorded in `.memoryanchor/undo-list.json`, and `anchor uninit` replays that record to remove exactly what init created or added: hooks, MCP server entries, the managed `AGENTS.md` block, instruction lines, `.gitignore` entries, generated chart artifacts, and directories that end up empty. Removals are surgical — unrelated user hooks, servers, and prose are preserved, and a hand-edited MCP launch is reported instead of deleted. When no undo list exists (an older init, or a hand-edited workspace) `uninit` matches Memory Anchor's own markers instead, prints the plan, and asks for confirmation; pass `--yes` to skip the prompt or `--dry-run` to review it. Durable memory (`guardrails.md`, `project-state.md`, `decisions.md`) is kept unless `--purge` is given, and global ZCode/Hermes configs are left alone unless `--global` is given.
 
 Repeated lifecycle hooks skip files whose metadata fingerprint matches the last successful refresh, even while those files remain uncommitted. Previously refreshed paths are also checked after they disappear from Git status, so reverting a change still refreshes its chart. Failed refreshes do not advance the checkpoint, and pending untracked deletions remain retryable.
 

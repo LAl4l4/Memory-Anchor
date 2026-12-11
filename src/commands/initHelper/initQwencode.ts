@@ -2,10 +2,11 @@ import { CAC } from 'cac';
 import path from 'node:path';
 import type { CommandContext } from '../../types.js';
 import { AGENTS_ANCHOR_LINE, HOOK_COMMANDS } from '../../constant.js';
-import { ensureFileWithAppend, initPublic } from './initPublic.js';
+import { ensureFileWithAppend, fileExists, initPublic } from './initPublic.js';
 import { registerMcp } from './initMcp.js';
 import { isPromptHookEnabled, removeNestedPromptHook } from './promptHookConfig.js';
 import { asObject, readConfig, saveConfig, type JsonObject } from './jsonConfig.js';
+import { recordUndo } from './undoList.js';
 
 export interface QwencodeSetupResult {
   settingsUpdated: boolean;
@@ -29,8 +30,38 @@ async function ensureQwencodeSettings(cwd: string): Promise<boolean> {
 }
 
 export async function qwencodeSetup(cwd: string): Promise<QwencodeSetupResult> {
+  const settingsPath = path.join(cwd, '.qwen', 'settings.json');
+  const qwenMdPath = path.join(cwd, 'QWEN.md');
+  const settingsExisted = await fileExists(settingsPath);
+  const qwenMdExisted = await fileExists(qwenMdPath);
+
   const settingsUpdated = await ensureQwencodeSettings(cwd);
-  const qwenMdUpdated = await ensureFileWithAppend(path.join(cwd, 'QWEN.md'), AGENTS_ANCHOR_LINE);
+  const qwenMdUpdated = await ensureFileWithAppend(qwenMdPath, AGENTS_ANCHOR_LINE);
+
+  await recordUndo(cwd,
+    {
+      kind: 'json-hooks',
+      path: '.qwen/settings.json',
+      scope: 'workspace',
+      created: !settingsExisted,
+      keyPath: ['hooks'],
+      style: 'nested',
+      commands: [
+        HOOK_COMMANDS.QWENCODE_PRE,
+        HOOK_COMMANDS.QWENCODE_PROMPT,
+        HOOK_COMMANDS.QWENCODE_STOP,
+        HOOK_COMMANDS.QWENCODE_POST,
+      ],
+    },
+    {
+      kind: 'markdown-lines',
+      path: 'QWEN.md',
+      scope: 'workspace',
+      created: !qwenMdExisted,
+      lines: [AGENTS_ANCHOR_LINE],
+    },
+  );
+
   return { settingsUpdated, qwenMdUpdated };
 }
 

@@ -19,6 +19,7 @@ import { ensureGuardrailsFile } from './initGuardrails.js';
 import { ensureProjectMemoryFiles } from './initProjectState.js';
 import { ensurePromptHookConfig } from './promptHookConfig.js';
 import { withMemoryLock } from '../../utils/memoryFiles.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // Types
@@ -149,20 +150,29 @@ export async function fileContains(
   });
 }
 
-export async function ensureGitignore(gitignorePath: string): Promise<boolean> {
+export interface GitignoreResult {
+  /** True when init created the whole `.gitignore`. */
+  created: boolean;
+  /** Entries this run appended; empty when every entry was already present. */
+  appended: string[];
+}
+
+export async function ensureGitignore(gitignorePath: string): Promise<GitignoreResult> {
   const exists = await fileExists(gitignorePath);
   if (!exists) {
     await appendFile(gitignorePath, `${GITIGNORE_ENTRY.join('\n')}\n`);
-    return true;
+    return { created: true, appended: [...GITIGNORE_ENTRY] };
   }
 
+  const appended: string[] = [];
   for (const entry of GITIGNORE_ENTRY) {
     if (!(await fileContainsLine(gitignorePath, entry))) {
       await appendFile(gitignorePath, `\n${entry}\n`);
+      appended.push(entry);
     }
   }
 
-  return true;
+  return { created: false, appended };
 }
 
 /** Move legacy memory files to their clearer canonical names without data loss. */
@@ -290,16 +300,30 @@ export async function initPublic(cwd: string): Promise<InitPublicResult> {
   }
 
   const paths = getBasePaths(cwd);
+  const agentsExisted = await fileExists(paths.agentsPath);
 
   await ensureWorkspaceDirectories(paths.memoryAnchorDir);
 
-  const gitignoreUpdated = await ensureGitignore(paths.gitignorePath);
+  const gitignore = await ensureGitignore(paths.gitignorePath);
   const anchorFilesCreated = await ensureAnchorFiles(paths.memoryAnchorDir);
   const agentsCreated = await ensureAgentsFile(paths.agentsPath);
+
+  await recordUndo(cwd,
+    ...(gitignore.appended.length > 0
+      ? [{
+        kind: 'gitignore-lines' as const,
+        path: '.gitignore',
+        scope: 'workspace' as const,
+        created: gitignore.created,
+        lines: gitignore.appended,
+      }]
+      : []),
+    { kind: 'agents-block', path: 'AGENTS.md', scope: 'workspace', created: !agentsExisted },
+  );
 
   await buildChartFull();
 
   await destroyPool();
 
-  return { gitignoreUpdated, anchorFilesCreated, agentsCreated };
+  return { gitignoreUpdated: true, anchorFilesCreated, agentsCreated };
 }

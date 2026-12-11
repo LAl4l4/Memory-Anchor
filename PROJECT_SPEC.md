@@ -53,6 +53,7 @@ with the CLI.
 | `.memoryanchor/decisions.md` | Architectural decisions and their rationale. |
 | `.memoryanchor/debug.json` | Opt-in, workspace-local diagnostic logging setting. |
 | `.memoryanchor/debug.log` | Append-only diagnostics emitted while debug mode is enabled. |
+| `.memoryanchor/undo-list.json` | Provenance record of every file, hook, server entry and line init created or added, replayed by `anchor uninit`. |
 | `AGENTS.md` | Managed instructions that tell supported agents how to traverse and use the memory. |
 
 Charts are generated artifacts and must not be edited manually. `guardrails.md`,
@@ -323,6 +324,21 @@ maintenance because their supported hook surfaces provide no `SessionEnd`.
 Initialization is idempotent: it may repair or replace Memory Anchor-managed
 configuration but must preserve user-owned hook entries and unrelated agent
 configuration.
+
+Every initialization step records what it created or added in
+`.memoryanchor/undo-list.json`. The record is cumulative across runs, merges
+identifiers for the same target, and never downgrades a `created` flag.
+`anchor uninit` replays it to revert exactly those changes: managed hooks, MCP
+server entries, the managed `AGENTS.md` block, appended instruction and
+`.gitignore` lines, generated `.memoryanchor` artifacts, and directories that
+end up empty. Removal is surgical — a file is deleted only when nothing but
+Memory Anchor content remains in it, and a server entry whose launch was
+hand-edited is reported instead of removed. Without an undo list, `uninit`
+matches the same artifacts by their Memory Anchor markers, prints the plan, and
+requires confirmation (`--yes` skips the prompt, `--dry-run` only reports).
+Durable memory files are kept unless `--purge` is given, and global ZCode and
+Hermes configs are untouched unless `--global` is given. `uninit` is
+idempotent: a clean workspace reports nothing to remove.
 
 ## 10. Supported languages
 

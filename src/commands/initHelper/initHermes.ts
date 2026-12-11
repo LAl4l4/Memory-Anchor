@@ -13,6 +13,7 @@ import {
   fileExists,
 } from './initPublic.js';
 import { isPromptHookEnabled } from './promptHookConfig.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // Hermes-Specific Types
@@ -228,11 +229,25 @@ export async function hasHermesHooks(): Promise<boolean> {
 
 export async function hermesSetup(cwd: string): Promise<HermesSetupResult> {
   const paths = getHermesPaths(cwd);
+  const existed = await fileExists(paths.configPath);
 
   const configUpdated = await ensureHermesConfig(
     paths,
     await isPromptHookEnabled(cwd, 'hermes'),
   );
+
+  await recordUndo(cwd, {
+    kind: 'yaml-hooks',
+    path: paths.configPath,
+    scope: 'global',
+    created: !existed,
+    commands: [
+      HOOK_COMMANDS.HERMES_PRE,
+      HOOK_COMMANDS.HERMES_PROMPT,
+      HOOK_COMMANDS.HERMES_STOP,
+      HOOK_COMMANDS.HERMES_POST,
+    ],
+  });
 
   return { configUpdated };
 }

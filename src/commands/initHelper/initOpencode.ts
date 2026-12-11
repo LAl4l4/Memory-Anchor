@@ -14,6 +14,7 @@ import {
   writeJsonFile,
 } from './initPublic.js';
 import { HOOK_PROTOCOLS } from './hookProtocol.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // Single-source-of-truth sanity check
@@ -206,7 +207,15 @@ async function ensurePluginFile(paths: OpencodePaths): Promise<boolean> {
 //   - `instructions`: prepended with AGENTS.md; the plugin injects all memory files
 // Other keys (model, provider, mcp, …) are left untouched / merged.
 
-async function ensureOpencodeConfig(paths: OpencodePaths): Promise<boolean> {
+interface OpencodeMergeResult {
+  updated: boolean;
+  /** True when this run added `$schema`; a pre-existing value belongs to the user. */
+  addedSchema: boolean;
+  /** Instruction entries this run prepended. */
+  addedInstructions: string[];
+}
+
+async function ensureOpencodeConfig(paths: OpencodePaths): Promise<OpencodeMergeResult> {
   const exists = await fileExists(paths.opencodeConfigPath);
   if (!exists) {
     const config: OpencodeConfig = {
@@ -214,25 +223,28 @@ async function ensureOpencodeConfig(paths: OpencodePaths): Promise<boolean> {
       instructions: [...REQUIRED_INSTRUCTION_ENTRIES],
     };
     await writeJsonFile(paths.opencodeConfigPath, config);
-    return true;
+    return { updated: true, addedSchema: true, addedInstructions: [...REQUIRED_INSTRUCTION_ENTRIES] };
   }
 
   const config = await readJsonFile<OpencodeConfig>(paths.opencodeConfigPath);
-  const updated = mergeOpencodeConfig(config);
+  const merged = mergeOpencodeConfig(config);
 
-  if (updated) {
+  if (merged.updated) {
     await writeJsonFile(paths.opencodeConfigPath, config);
   }
 
-  return updated;
+  return merged;
 }
 
-function mergeOpencodeConfig(config: OpencodeConfig): boolean {
+function mergeOpencodeConfig(config: OpencodeConfig): OpencodeMergeResult {
   let updated = false;
+  let addedSchema = false;
+  const addedInstructions: string[] = [];
 
   if (config.$schema == null) {
     config.$schema = OPENCODE_SCHEMA_URL;
     updated = true;
+    addedSchema = true;
   }
 
   if (!Array.isArray(config.instructions)) {
@@ -262,10 +274,11 @@ function mergeOpencodeConfig(config: OpencodeConfig): boolean {
     if (!alreadyPresent) {
       config.instructions!.unshift(entry);
       updated = true;
+      addedInstructions.push(entry);
     }
   }
 
-  return updated;
+  return { updated, addedSchema, addedInstructions };
 }
 
 // =============================================================================
@@ -276,9 +289,21 @@ export async function opencodeSetup(cwd: string): Promise<OpencodeSetupResult> {
   const paths = getOpencodePaths(cwd);
 
   const pluginWritten = await ensurePluginFile(paths);
-  const configUpdated = await ensureOpencodeConfig(paths);
+  const config = await ensureOpencodeConfig(paths);
 
-  return { pluginWritten, configUpdated };
+  await recordUndo(cwd,
+    { kind: 'owned-file', path: '.opencode/plugins/memory-anchor.js', scope: 'workspace' },
+    {
+      kind: 'json-config',
+      path: 'opencode.json',
+      scope: 'workspace',
+      deleteKeys: config.addedSchema ? ['$schema'] : [],
+      deleteKeyPaths: [],
+      arrayRemovals: { instructions: config.addedInstructions },
+    },
+  );
+
+  return { pluginWritten, configUpdated: config.updated };
 }
 
 // =============================================================================

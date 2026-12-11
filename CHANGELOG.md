@@ -4,6 +4,7 @@ Entries are split into one file per date, newest first.
 
 ## Date index
 
+- [11-12-2026](changelog/11-12-2026.md)
 - [28-11-2026](changelog/28-11-2026.md)
 - [19-11-2026](changelog/19-11-2026.md)
 - [13-11-2026](changelog/13-11-2026.md)

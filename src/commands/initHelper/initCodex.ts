@@ -13,6 +13,7 @@ import {
   writeJsonFile,
 } from './initPublic.js';
 import { isPromptHookEnabled } from './promptHookConfig.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // Codex-Specific Types
@@ -214,11 +215,28 @@ function removeLegacyCodexSessionEndHook(config: CodexHooksConfig): boolean {
 
 export async function codexSetup(cwd: string): Promise<CodexSetupResult> {
   const paths = getCodexPaths(cwd);
+  const hooksExisted = await fileExists(paths.hooksConfigPath);
 
   const hooksUpdated = await ensureCodexHooks(
     paths,
     await isPromptHookEnabled(cwd, 'codex'),
   );
+
+  await recordUndo(cwd, {
+    kind: 'json-hooks',
+    path: '.codex/hooks.json',
+    scope: 'workspace',
+    created: !hooksExisted,
+    keyPath: ['hooks'],
+    style: 'nested',
+    commands: [
+      HOOK_COMMANDS.CODEX_PRE,
+      HOOK_COMMANDS.CODEX_PROMPT,
+      HOOK_COMMANDS.CODEX_STOP,
+      // Retired SessionEnd entry that older init versions wrote.
+      'memoryanchor-codex-post',
+    ],
+  });
 
   return { hooksUpdated };
 }

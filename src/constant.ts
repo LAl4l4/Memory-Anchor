@@ -53,6 +53,8 @@ export const LEGACY_BALLAST_FILE_NAME = 'ballast.md';
 export const LEGACY_MANIFEST_FILE_NAME = 'manifest.md';
 export const DEBUG_CONFIG_FILE_NAME = 'debug.json';
 export const DEBUG_LOG_FILE_NAME = 'debug.log';
+/** Init provenance record that lets `anchor uninit` revert exactly what init wrote. */
+export const UNDO_LIST_FILE_NAME = 'undo-list.json';
 /** Untracked source paths awaiting deletion detection by lifecycle refreshes. */
 export const UNTRACKED_FILE_WATCH_FILE_NAME = 'untracked-files.json';
 

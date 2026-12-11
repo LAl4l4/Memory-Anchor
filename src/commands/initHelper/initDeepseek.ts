@@ -7,6 +7,8 @@ import { registerMcp } from './initMcp.js';
 import { isPromptHookEnabled, removeNestedPromptHook } from './promptHookConfig.js';
 import { asObject, readConfig, saveConfig, type JsonObject } from './jsonConfig.js';
 import { addDeepseekEntry, DEEPSEEK_HOOKS, DEEPSEEK_PATCH } from './deepseekPatch.js';
+import { fileExists } from './initPublic.js';
+import { recordUndo } from './undoList.js';
 
 export interface DeepseekSetupResult {
   hooksUpdated: boolean;
@@ -30,11 +32,26 @@ async function ensureDeepseekHooks(cwd: string): Promise<boolean> {
 }
 
 export async function deepseekSetup(cwd: string): Promise<DeepseekSetupResult> {
+  const hooksExisted = await fileExists(path.join(cwd, DEEPSEEK_HOOKS));
   const hooksUpdated = await ensureDeepseekHooks(cwd);
   const patchUpdated = await addDeepseekEntry(cwd, {
     id: 'memory-anchor-hooks', name: '@deepseek-ai/dsh-hooks-codex',
     config: { configPath: path.resolve(cwd, DEEPSEEK_HOOKS) },
   });
+
+  await recordUndo(cwd,
+    {
+      kind: 'json-hooks',
+      path: DEEPSEEK_HOOKS,
+      scope: 'workspace',
+      created: !hooksExisted,
+      keyPath: ['hooks'],
+      style: 'nested',
+      commands: [HOOK_COMMANDS.DEEPSEEK_PRE, HOOK_COMMANDS.DEEPSEEK_PROMPT, HOOK_COMMANDS.DEEPSEEK_STOP],
+    },
+    { kind: 'deepseek-patch', path: DEEPSEEK_PATCH, scope: 'workspace', ids: ['memory-anchor-hooks'] },
+  );
+
   return { hooksUpdated, patchUpdated };
 }
 

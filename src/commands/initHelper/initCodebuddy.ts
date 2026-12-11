@@ -14,6 +14,7 @@ import {
   fileContainsLine,
 } from './initPublic.js';
 import { isPromptHookEnabled, removeNestedPromptHook } from './promptHookConfig.js';
+import { recordUndo } from './undoList.js';
 
 // =============================================================================
 // CodeBuddy-Specific Types
@@ -193,12 +194,38 @@ async function ensureCodebuddyMd(paths: CodebuddyPaths): Promise<boolean> {
 
 export async function codebuddySetup(cwd: string): Promise<CodebuddySetupResult> {
   const paths = getCodebuddyPaths(cwd);
+  const settingsExisted = await fileExists(paths.settingsPath);
+  const codebuddyMdExisted = await fileExists(paths.codebuddyMdPath);
 
   const settingsUpdated = await ensureCodebuddySettings(
     paths,
     await isPromptHookEnabled(cwd, 'codebuddy'),
   );
   const codebuddyMdUpdated = await ensureCodebuddyMd(paths);
+
+  await recordUndo(cwd,
+    {
+      kind: 'json-hooks',
+      path: '.codebuddy/settings.json',
+      scope: 'workspace',
+      created: !settingsExisted,
+      keyPath: ['hooks'],
+      style: 'nested',
+      commands: [
+        HOOK_COMMANDS.CODEBUDDY_PRE,
+        HOOK_COMMANDS.CODEBUDDY_PROMPT,
+        HOOK_COMMANDS.CODEBUDDY_STOP,
+        HOOK_COMMANDS.CODEBUDDY_POST,
+      ],
+    },
+    {
+      kind: 'markdown-lines',
+      path: 'CODEBUDDY.md',
+      scope: 'workspace',
+      created: !codebuddyMdExisted,
+      lines: codebuddyMdExisted ? [AGENTS_ANCHOR_LINE] : ['# Memory Anchor', AGENTS_ANCHOR_LINE],
+    },
+  );
 
   return { settingsUpdated, codebuddyMdUpdated };
 }
