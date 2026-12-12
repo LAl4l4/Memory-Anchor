@@ -58,7 +58,7 @@ with the CLI.
 
 Charts are generated artifacts and must not be edited manually. `guardrails.md`,
 `project-state.md`, and `decisions.md` are durable project memory and are intentionally
-maintained over time. Session-start hooks inject MCP guidance, repository guardrails, bounded chart and module directories, and decisions. Module details are read on demand through get_memory or found by keyword with recall_memory.
+maintained over time. Session-start hooks inject MCP guidance, repository guardrails, bounded chart and module directories, and decisions. Module details are read on demand through get_memory_contents or found by keyword with recall_memory.
 
 ## 4. Full initialization
 
@@ -142,7 +142,7 @@ own direct source files receive **shallow charts** for those direct files and
 link to child charts. The registry stores virtual chart ownership; each chart
 lists only its immediate child chart routes.
 
-Agents query get_chart or get_file for the task path directly. MCP resolves
+Agents query get_chart for the task path directly and read source with their own file tools. MCP resolves
 chart ownership from the registry. Each generated chart identifies its own
 workspace-relative path and scope.
 
@@ -253,7 +253,7 @@ At session start, the common context payload must provide, in order:
 1. Concise MCP guidance for direct directory/file queries and source fallback.
 2. Repository-specific guardrails, with advisory notices when needed.
 3. A chart directory containing the root and first descendant chart owners, derived from the existing partition registry.
-4. A project-state module-name directory; get_memory lists modules or returns one exact module in full, and recall_memory ranks modules by keyword and adds ones found by semantic similarity.
+4. A project-state module-name directory; get_memory_contents lists modules or returns one exact module in full, and recall_memory ranks modules by keyword and adds ones found by semantic similarity.
 5. Full architectural decisions.
 
 Each injected directory is limited to 20 entries and 1,600 characters and explicitly reports omitted entries. Missing or invalid chart registries fall back to the root query entry without rebuilding. Project-state queries do not require chart artifacts.

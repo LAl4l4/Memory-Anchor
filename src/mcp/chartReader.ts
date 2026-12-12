@@ -40,32 +40,6 @@ async function readText(root: string, input: string) {
   }
 }
 
-/** Keep the exact generated block, including multiline signatures and caller annotations. */
-export function extractFileArchitecture(content: string, file: string): string | null {
-  let directory = '.';
-  let inArchitecture = false;
-  let block: string[] | null = null;
-  for (const line of content.split(/\r?\n/)) {
-    if (line.startsWith('## ')) {
-      if (block) break;
-      inArchitecture = line === '## Architecture';
-      continue;
-    }
-    if (!inArchitecture) continue;
-    const heading = line.match(/^### (.+)\/$/);
-    if (heading) {
-      if (block) break;
-      directory = heading[1];
-    } else if (line.startsWith('- ')) {
-      if (block) break;
-      const label = directory === '.' ? `/${file}` : path.posix.basename(file);
-      if (path.posix.dirname(file) === directory &&
-          (line === `- ${label}` || line.startsWith(`- ${label} -> `))) block = [line];
-    } else if (block) block.push(line);
-  }
-  return block?.join('\n').trimEnd() ?? null;
-}
-
 export class ChartReader {
   private constructor(readonly root: string) {}
 
@@ -126,41 +100,5 @@ export class ChartReader {
       freshness: 'unknown', chart: null,
       childCharts: children.map(child => ({ directory: child.directory,
         path: path.posix.join('.memoryanchor/chart', child.directory, 'chart.md') })) };
-  }
-
-  async getFile(input: string, options: { include_source?: boolean; start_line?: number; end_line?: number } = {}) {
-    const target = await safePath(this.root, input);
-    const stat = await fs.stat(target);
-    if (!stat.isFile()) throw new Error('get_file requires a regular file path.');
-    const requestedPath = relative(this.root, target);
-    const topology = await this.topology();
-    const owner = findPartitionForFile(topology.root, requestedPath);
-    const chart = owner ? await this.chart(owner) : null;
-    const architecture = chart ? extractFileArchitecture(chart.content,
-      path.posix.relative(owner!.directory, requestedPath)) : null;
-    let source;
-    if (!options.include_source && (options.start_line !== undefined || options.end_line !== undefined)) {
-      throw new Error('Line ranges require include_source: true.');
-    }
-    if (options.include_source) {
-      const text = await readText(this.root, requestedPath);
-      const lines = text.content.split(/\r?\n/);
-      if (lines[lines.length - 1] === '') lines.pop();
-      const start = options.start_line ?? 1;
-      const end = options.end_line ?? Math.min(start + 199, Math.max(1, lines.length));
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end - start >= 500 || start > Math.max(1, lines.length)) {
-        throw new Error('Use a valid 1-based inclusive range of at most 500 lines.');
-      }
-      const actualEnd = Math.min(end, lines.length);
-      source = { startLine: start, endLine: actualEnd, totalLines: lines.length,
-        hasMore: actualEnd < lines.length, content: lines.slice(start - 1, actualEnd).join('\n'),
-        sourceModifiedAt: text.modifiedAt };
-    }
-    return { requestedPath, chartPath: chart?.path ?? null, chartDirectory: owner?.directory ?? null,
-      architecture, indexed: architecture !== null,
-      notice: architecture === null ? 'No chart entry; this file may be new, excluded, or require a refresh.' : undefined,
-      registryModifiedAt: topology.registryModifiedAt, chartModifiedAt: chart?.chartModifiedAt ?? null,
-      sourceModifiedAt: stat.mtime.toISOString(),
-      freshness: chart && stat.mtimeMs > Date.parse(chart.chartModifiedAt) ? 'possibly_stale' : 'unknown', source };
   }
 }

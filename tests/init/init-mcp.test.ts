@@ -61,22 +61,23 @@ test.each(PROMPT_HOOK_AGENTS)('init-%s registers a launchable server and injects
     config = { command: server.command[0], args: server.command.slice(1) };
   } else {
     config = JSON.parse(await readFile(path.join(workspace, '.mcp.json'), 'utf8')).mcpServers['memory-anchor'];
-    expect(config).toMatchObject({ type: 'stdio', tools: ['get_chart', 'get_file', 'get_memory', 'recall_memory', 'write_memory'] });
+    expect(config).toMatchObject({ type: 'stdio', tools: ['get_chart', 'get_memory_contents', 'recall_memory', 'write_memory'] });
   }
   const client = new Client({ name: 'init-test', version: '1.0.0' });
   const transport = new StdioClientTransport({ command: config.command, args: config.args, cwd: workspace, stderr: 'pipe' });
   try {
     await client.connect(transport);
     expect(client.getInstructions()).toContain('[MEMORY ANCHOR MCP]');
-    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['get_chart', 'get_file', 'get_memory', 'recall_memory', 'write_memory']);
-    const result = await client.callTool({ name: 'get_file', arguments: { path: 'src/demo.ts' } });
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['get_chart', 'get_memory_contents', 'recall_memory', 'write_memory']);
+    const result = await client.callTool({ name: 'get_chart', arguments: { path: 'src' } });
     expect(result.isError).not.toBe(true);
     expect(JSON.stringify(result.content)).toContain('demo()');
   } finally { await client.close(); }
   const context = buildMemoryCore(workspace);
   expect(context).toContain('[MEMORY ANCHOR MCP]');
   expect(context).toContain('get_chart');
-  expect(context).toContain('get_file');
+  expect(context).toContain('get_memory_contents');
+  expect(context).not.toContain('get_file');
   expect(context).toContain('undefined behaviour');
   expect(context).not.toContain('unavailable');
   expect(context).not.toContain('[ROOT CHART ALREADY INJECTED');
@@ -125,12 +126,18 @@ test('refreshes stale managed launches in every format while keeping custom keys
   await put('.mcp.json', json({ type: 'stdio', tools: ['get_chart', 'get_file'], env: { KEEP: '1' } }));
   expect(await registerMcp(workspace, 'claude')).toBe(true);
   expect(JSON.parse(await readFile(path.join(workspace, '.mcp.json'), 'utf8')).mcpServers['memory-anchor']).toEqual({
-    type: 'stdio', ...launch, tools: ['get_chart', 'get_file', 'get_memory', 'recall_memory', 'write_memory'], env: { KEEP: '1' } });
+    type: 'stdio', ...launch, tools: ['get_chart', 'get_memory_contents', 'recall_memory', 'write_memory'], env: { KEEP: '1' } });
   expect(await registerMcp(workspace, 'claude')).toBe(false);
-  await put('.mcp.json', json({ tools: ['get_chart', 'get_file', 'get_project_state', 'get_memory', 'write_memory'] }));
-  await registerMcp(workspace, 'claude');
-  expect(JSON.parse(await readFile(path.join(workspace, '.mcp.json'), 'utf8')).mcpServers['memory-anchor'].tools).toEqual(
-    ['get_chart', 'get_file', 'get_memory', 'recall_memory', 'write_memory']);
+  const toolsAfterInit = async (tools: string[]) => {
+    await put('.mcp.json', json({ tools }));
+    await registerMcp(workspace, 'claude');
+    return JSON.parse(await readFile(path.join(workspace, '.mcp.json'), 'utf8')).mcpServers['memory-anchor'].tools;
+  };
+  const current = ['get_chart', 'get_memory_contents', 'recall_memory', 'write_memory'];
+  expect(await toolsAfterInit(['get_chart', 'get_file', 'get_project_state', 'get_memory', 'write_memory'])).toEqual(current);
+  expect(await toolsAfterInit(['get_chart', 'get_file', 'get_memory', 'recall_memory', 'write_memory'])).toEqual(current);
+  // A user-chosen list keeps its choices; only retired tools are unregistered or renamed.
+  expect(await toolsAfterInit(['get_file', 'get_memory', 'get_memory_contents', 'write_memory'])).toEqual(['get_memory_contents', 'write_memory']);
   await put('.mcp.json', json({ tools: ['get_chart'] }));
   await registerMcp(workspace, 'claude');
   expect(JSON.parse(await readFile(path.join(workspace, '.mcp.json'), 'utf8')).mcpServers['memory-anchor'].tools).toEqual(['get_chart']);
@@ -209,7 +216,7 @@ test('preserves Hermes YAML comments and does not bind global config to another 
   const client = new Client({ name: 'outside-test', version: '1.0.0' });
   try {
     await client.connect(new StdioClientTransport({ ...launch, cwd: another, stderr: 'pipe' }));
-    expect((await client.listTools()).tools).toHaveLength(5);
+    expect((await client.listTools()).tools).toHaveLength(4);
     expect((await client.callTool({ name: 'get_chart', arguments: { path: '.' } })).isError).toBe(true);
   } finally { await client.close(); }
 });

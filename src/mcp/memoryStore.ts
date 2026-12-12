@@ -26,7 +26,7 @@ export interface WriteMemoryInput {
   id?: string;
   content?: string;
   fields?: ProjectStateFields;
-  /** Optional project_state module version from get_memory; a mismatch rejects the write. */
+  /** Optional project_state module version from get_memory_contents; a mismatch rejects the write. */
   version?: string;
   /** Add even when similar entries exist. */
   force?: boolean;
@@ -152,12 +152,12 @@ function plain(value: string | undefined, label: string): string {
 }
 
 function requireId(input: WriteMemoryInput): string {
-  if (!input.id?.trim()) throw new Error(`${input.op} requires id; call get_memory({kind: "${input.kind}"}) for ids.`);
+  if (!input.id?.trim()) throw new Error(`${input.op} requires id; call get_memory_contents({kind: "${input.kind}"}) for ids.`);
   return input.id.trim();
 }
 
 function notFound(kind: MemoryKind, id: string): Error {
-  return new Error(`No ${kind} entry ${JSON.stringify(id)}; it may have been edited or removed. Call get_memory({kind: "${kind}"}) and retry with a current id.`);
+  return new Error(`No ${kind} entry ${JSON.stringify(id)}; it may have been edited or removed. Call get_memory_contents({kind: "${kind}"}) and retry with a current id.`);
 }
 
 /** Remove a range, collapsing only the blank-line pair it leaves; other formatting is untouched. */
@@ -321,9 +321,9 @@ export class MemoryStore {
     });
     const keywordMatches = hits.some(hit => hit.match === 'keyword');
     const hint = !results.length
-      ? 'No entry shares a word with the query; retry with other names or keywords, or call get_memory({}) for the directory.'
+      ? 'No entry shares a word with the query; retry with other names or keywords, or call get_memory_contents({}) for the directory.'
       : keywordMatches ? undefined
-        : 'No entry shares a word with the query; these results are ranked by meaning alone and may be unrelated. Retry with module, file or symbol names, or call get_memory({}) for the directory.';
+        : 'No entry shares a word with the query; these results are ranked by meaning alone and may be unrelated. Retry with module, file or symbol names, or call get_memory_contents({}) for the directory.';
     return { query, searched: docs.length, ranking: similarity ? 'bm25+semantic' : 'bm25', results, ...(hint ? { hint } : {}) };
   }
 
@@ -430,7 +430,7 @@ export class MemoryStore {
     }
     if (!target) throw notFound('project_state', name);
     if (input.version !== undefined && input.version !== target.version) {
-      throw new Error(`Module ${JSON.stringify(name)} changed since version ${input.version} (now ${target.version}); call get_memory again and reapply the change.`);
+      throw new Error(`Module ${JSON.stringify(name)} changed since version ${input.version} (now ${target.version}); call get_memory_contents again and reapply the change.`);
     }
     if (input.op === 'remove') {
       removeLines(lines, target.start, target.end);

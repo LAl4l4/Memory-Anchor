@@ -138,7 +138,7 @@ test('warns when memory exceeds advisory budgets without truncating', async () =
   expect(await read('guardrails.md')).toContain('x'.repeat(6000));
 });
 
-test('real CLI stdio serves get_memory, recall_memory and write_memory', async () => {
+test('real CLI stdio serves get_memory_contents, recall_memory and write_memory', async () => {
   const transport = new StdioClientTransport({ command: process.execPath,
     args: [path.resolve('dist/cli.js'), 'mcp', '--workspace', workspace], stderr: 'pipe' });
   const client = new Client({ name: 'memory-test', version: '1.0.0' });
@@ -146,7 +146,7 @@ test('real CLI stdio serves get_memory, recall_memory and write_memory', async (
     await client.connect(transport);
     const write = await client.callTool({ name: 'write_memory', arguments: { kind: 'project_state', op: 'update', id: 'Hooks', fields: { notes: 'Via MCP' } } });
     expect(write.isError).not.toBe(true);
-    const get = await client.callTool({ name: 'get_memory', arguments: { kind: 'project_state', id: 'Hooks' } });
+    const get = await client.callTool({ name: 'get_memory_contents', arguments: { kind: 'project_state', id: 'Hooks' } });
     expect(JSON.stringify(get.content)).toContain('Via MCP');
     const recall = await client.callTool({ name: 'recall_memory', arguments: { query: 'hook stdout protocol' } });
     expect(recall.isError).not.toBe(true);

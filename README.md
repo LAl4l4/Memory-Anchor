@@ -64,7 +64,7 @@ The output mirrors the source tree. For example:
     └── tests/chart.md
 ```
 
-At session start, Memory Anchor injects MCP guidance, repository guardrails, a compact chart entry directory, a module-name directory, and decisions. The chart directory contains the root entry and its first chart children from the existing partition registry, without recursive expansion. Each injected directory is capped at 20 entries and 1,600 characters, with an explicit notice for omitted entries. Query `get_chart({path})` or `get_file({path})` for architecture details. Use `get_memory({})` for a directory of guardrails, decision summaries and modules, `get_memory({kind, id})` to read one complete entry (project_state ids are module names), `recall_memory({query, kind?, limit?})` to rank guardrails, decisions and modules against a task query (BM25 keyword matches first, plus a few entries a bundled Chinese/English static embedding model finds by meaning) and get the best complete entries with their ids, and `write_memory({kind, op, id, content | fields})` to add, update or remove one entry. Writes keep the markdown files as the only store, change only the targeted lines, serialize concurrent writers, and return `similar_entries` instead of adding an overlapping entry unless `force` is set. Generated agent rules tell agents to always write through `write_memory`, because direct edits bypass the write lock and can lose concurrent agents' changes; edit the files by hand only when MCP is unavailable. Stored memory is never truncated. Re-running initialization removes the legacy index and managed default rules while preserving custom rules, and moves a project-state.md that has no modules (an old manifest or free-form notes) verbatim into a `Legacy project state` module so memory tools can read it.
+At session start, Memory Anchor injects MCP guidance, repository guardrails, a compact chart entry directory, a module-name directory, and decisions. The chart directory contains the root entry and its first chart children from the existing partition registry, without recursive expansion. Each injected directory is capped at 20 entries and 1,600 characters, with an explicit notice for omitted entries. Query `get_chart({path})` for architecture details and read source with the agent's own file tools. Use `get_memory_contents({})` for a directory of guardrails, decision summaries and modules, `get_memory_contents({kind, id})` to read one complete entry (project_state ids are module names), `recall_memory({query, kind?, limit?})` to rank guardrails, decisions and modules against a task query (BM25 keyword matches first, plus a few entries a bundled Chinese/English static embedding model finds by meaning) and get the best complete entries with their ids, and `write_memory({kind, op, id, content | fields})` to add, update or remove one entry. Writes keep the markdown files as the only store, change only the targeted lines, serialize concurrent writers, and return `similar_entries` instead of adding an overlapping entry unless `force` is set. Generated agent rules tell agents to always write through `write_memory`, because direct edits bypass the write lock and can lose concurrent agents' changes; edit the files by hand only when MCP is unavailable. Stored memory is never truncated. Re-running initialization removes the legacy index and managed default rules while preserving custom rules, and moves a project-state.md that has no modules (an old manifest or free-form notes) verbatim into a `Legacy project state` module so memory tools can read it.
 
 ## Ignoring files
 
@@ -200,19 +200,24 @@ When running from a source checkout, build with `npm run build`, use `node` as t
 command and prepend `/absolute/path/to/MemoryAnchor/dist/cli.js` to `args`.
 This manual configuration is optional when using an initializer listed above.
 
-Two read-only tools are available:
+Four tools are available:
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `get_chart` | `path` (default `.`) | Covering chart, actual scope/mode, child chart routes and artifact timestamps. |
-| `get_file` | `path`, optional `include_source`, `start_line`, `end_line` | Exact file architecture block, chart location, timestamps and optional current source. |
+| `get_memory_contents` | optional `kind`, `id` | Memory directory, every entry of one kind, or one complete entry. |
+| `recall_memory` | `query`, optional `kind`, `limit` | Memory entries ranked by keyword match plus a few found by meaning, with ids. |
+| `write_memory` | `kind`, `op`, `id`, `content` or `fields` | Adds, updates or removes one entry under the memory write lock. |
+
+The server does not read source files: agents use their own file tools, guided by
+the chart's `[Lstart-end]` ranges. Re-running initialization unregisters the
+retired `get_file` and `get_memory` tools from managed `.mcp.json` tool lists
+(`get_memory` is now `get_memory_contents`).
 
 Paths are relative to the configured workspace; absolute paths inside it are also
 accepted. Directory queries resolve persisted partition ownership: a nested
 directory may return its ancestor's recursive chart. A split directory with no
 direct files returns `chart: null` and routes to its nearest child charts.
-File queries preserve generated symbols, multiline signatures, line ranges,
-dependencies and callers, without returning unrelated file entries.
 
 Example tool arguments:
 
@@ -220,21 +225,9 @@ Example tool arguments:
 {"path":"src/hooks"}
 ```
 
-```json
-{"path":"src/hooks/public/stopPublic.ts","include_source":true,"start_line":1,"end_line":80}
-```
-
-Source ranges are 1-based and inclusive, default to 200 lines and allow at most
-500 lines per request. `hasMore` and `totalLines` support paging. Text reads are
-limited to 2 MiB per file; binary source and paths resolving outside the workspace
-(including symlinks) are rejected. File entries absent from the chart return
-`indexed: false`; current source can still be requested if the registry and any
-covering chart are readable.
-
 Every request rereads the registry and relevant chart. This sees subsequent
 refreshes without restarting the MCP process, but does not verify that all source
-and dependency changes have been indexed. `freshness` is `possibly_stale` when the
-requested source is newer than its chart, and `unknown` otherwise. Chart and
+and dependency changes have been indexed, so `freshness` is `unknown`. Chart and
 registry timestamps are filesystem modification times, not a build revision.
 Continue using the existing Memory Anchor refresh workflow. Missing or invalid
 artifacts produce tool errors instead of triggering a rebuild.

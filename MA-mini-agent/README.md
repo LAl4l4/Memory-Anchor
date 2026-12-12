@@ -74,7 +74,7 @@ Exit code is 0 only when the model finished on its own (`status: completed`).
 ## What the loop does
 
 1. With `--ma`: run `dist/hooks/claude/session-start.js` in the workspace and put its output in the system
-   prompt; connect to `anchor mcp` and expose `get_chart`, `get_file`, `get_memory`, `recall_memory`, `write_memory`; with
+   prompt; connect to `anchor mcp` and expose `get_chart`, `get_memory_contents`, `recall_memory`, `write_memory`; with
    `--prompt-hook` append the UserPromptSubmit reminder to the task.
 2. Load `AGENTS.md` from the workspace root when present (both conditions).
 3. Loop: model turn → run tool calls in order → return all results → repeat, until the model stops calling
@@ -89,4 +89,4 @@ environment variables.
 
 `status`, `engine`, `finalText`, `turns`, `toolCalls`, `toolErrors`, `toolCounts`, `usage {input, output, cacheRead, cacheWrite}`,
 `files {read, written, matched, listed, maFiles, maCharts}`, `inspections` (first time each file was read via
-`read_file` or `get_file`, with its tool-call index), `commands`, and `memoryAnchor` (context bytes, hook timings, MCP tools).
+`read_file`, with its tool-call index), `commands`, and `memoryAnchor` (context bytes, hook timings, MCP tools).

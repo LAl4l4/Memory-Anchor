@@ -11,7 +11,7 @@ import { asObject, readConfig, readOptional as readOptionalText, saveConfig } fr
 import { addDeepseekEntry, DEEPSEEK_PATCH } from './deepseekPatch.js';
 import { fileExists } from './initPublic.js';
 import { recordUndo, type UndoEntry } from './undoList.js';
-import { MCP_TOOL_NAMES } from '../../mcp/instructions.js';
+import { MCP_TOOL_NAMES, RETIRED_MCP_TOOLS } from '../../mcp/instructions.js';
 
 export const SERVER_NAME = 'memory-anchor';
 type Config = Record<string, unknown>;
@@ -39,8 +39,27 @@ export function getMcpLaunch(workspace?: string): { command: string; args: strin
 }
 
 type Launch = { command: string; args: string[] };
-/** `tools` lists older init versions wrote (the second still names the removed get_project_state); any other list is a user choice and is kept. */
-const LEGACY_TOOL_LISTS = [['get_chart', 'get_file'], ['get_chart', 'get_file', 'get_project_state', 'get_memory', 'write_memory']];
+/** `tools` lists older init versions wrote; they are replaced with the current list. */
+const LEGACY_TOOL_LISTS = [
+  ['get_chart', 'get_file'],
+  ['get_chart', 'get_file', 'get_project_state', 'get_memory', 'write_memory'],
+  ['get_chart', 'get_file', 'get_memory', 'recall_memory', 'write_memory'],
+];
+
+/**
+ * Unregister retired tools from a managed entry's `tools`: a list an older init wrote becomes the current list;
+ * any other list is a user choice, so only retired names are dropped (or renamed) and the rest is kept.
+ */
+export function migrateToolList(tools: unknown[]): unknown[] {
+  if (LEGACY_TOOL_LISTS.some(list => same(list, tools))) return [...MCP_TOOL_NAMES];
+  const next: unknown[] = [];
+  for (const tool of tools) {
+    const mapped = typeof tool === 'string' && Object.prototype.hasOwnProperty.call(RETIRED_MCP_TOOLS, tool)
+      ? RETIRED_MCP_TOOLS[tool] : tool;
+    if (mapped !== null && !next.includes(mapped)) next.push(mapped);
+  }
+  return next;
+}
 
 /** An init-written launch runs `<node> <...>/dist/cli.js mcp ...`; any other launch belongs to the user. */
 export function isManagedLaunch(argv: unknown[]): boolean {
@@ -71,7 +90,7 @@ function refreshLaunch(existing: Config, launch: Launch): Config | null {
   const current = sameLaunch(argvOf(existing), launch);
   if (Array.isArray(existing.command)) return current ? existing : { ...existing, command: [launch.command, ...launch.args] };
   const next: Config = current ? { ...existing } : { ...existing, command: launch.command, args: launch.args };
-  if (Array.isArray(existing.tools) && LEGACY_TOOL_LISTS.some(list => same(list, existing.tools))) next.tools = [...MCP_TOOL_NAMES];
+  if (Array.isArray(existing.tools)) next.tools = migrateToolList(existing.tools);
   return next;
 }
 
